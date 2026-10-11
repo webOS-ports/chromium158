@@ -42,6 +42,10 @@
 #include <sys/mman.h>
 #endif
 
+#if PA_CONFIG(ENABLE_USER_SPACE_ZERO_SEGMENT) && PA_BUILDFLAG(IS_LINUX)
+#include <unistd.h>
+#endif
+
 namespace partition_alloc::internal {
 
 #if PA_BUILDFLAG(HAS_64_BIT_POINTERS)
@@ -253,6 +257,17 @@ void PartitionAddressSpace::InitZeroSegment() {
   if (zero_segment_size_) {
     return;
   }
+
+#if PA_BUILDFLAG(IS_LINUX)
+  // Some GPU drivers can only map buffers into the low 4GB: the 3.10 kgsl
+  // driver of the Adreno 4xx needs CPU addresses below 0xc0000000 because the
+  // GPU addresses 32 bits. Reserving that range makes every GPU buffer
+  // allocation fail there, so a device can opt out with a marker file. V8
+  // checks the same file before it reserves the range itself.
+  if (access("/etc/webruntime/no-low-4gb-reservation", F_OK) == 0) {
+    return;
+  }
+#endif
 
   const size_t min_zero_segment_size =
       static_cast<size_t>(PA_CONFIG(USER_SPACE_ZERO_SEGMENT_SIZE_MB)) * 1024 *
