@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "base/command_line.h"
 #include "base/memory/ptr_util.h"
 #include "base/memory/raw_ptr.h"
 #include "components/viz/common/resources/shared_image_format_utils.h"
@@ -13,6 +14,7 @@
 #include "ui/gfx/linux/native_pixmap_dmabuf.h"
 #include "ui/gl/gl_bindings.h"
 #include "ui/gl/gl_surface_egl.h"
+#include "ui/gl/gl_switches.h"
 #include "ui/gl/presenter.h"
 #include "ui/ozone/common/egl_util.h"
 #include "ui/ozone/common/gl_ozone_egl.h"
@@ -240,13 +242,26 @@ WaylandSurfaceFactory::GetAllowedGLImplementations() {
     // webOS advertising only a backend the image cannot provide (no libvulkan,
     // no ICD), so GL initialisation failed outright.
     impls.emplace_back(gl::kGLImplementationEGLGLES2);
-    // Also offer ANGLE's GL/GLES backend as an opt-in, selectable with
-    // --use-gl=angle --use-angle=gles. Native EGL/GLES2 above stays the
-    // default and ANGLE is only used when explicitly requested. ANGLE's GL
-    // backend drives the device's native ES 2.0 driver and, unlike the native
-    // passthrough path, provides a working WebGL context on GPUs whose driver
-    // the passthrough decoder would otherwise assume to be ANGLE.
-    impls.emplace_back(gl::ANGLEImplementation::kOpenGLES);
+    // ANGLE's GL/GLES backend, as an opt-in for --use-gl=angle or
+    // --use-angle=gles. ANGLE's GL backend drives the device's native ES 2.0
+    // driver and, unlike the native passthrough path, provides a working WebGL
+    // context on GPUs whose driver the passthrough decoder would otherwise
+    // assume to be ANGLE.
+    //
+    // List it only when it was asked for. With the passthrough command
+    // decoder on, gl::init::GetRequestedGLImplementation() moves every ANGLE
+    // implementation in this list ahead of the rest, so an ANGLE entry listed
+    // unconditionally becomes the default and native EGL/GLES2 is never
+    // used. On a Pixel 3a's Adreno 615 that ANGLE context has no
+    // GL_EXT_texture_format_BGRA8888, yet raster still asks for BGRA_8888
+    // tiles: every texImage2D fails with GL_INVALID_OPERATION, no tile
+    // backing is created and web apps and browser_shell draw nothing.
+    const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
+    if (cmd->HasSwitch(switches::kUseANGLE) ||
+        cmd->GetSwitchValueASCII(switches::kUseGL) ==
+            gl::kGLImplementationANGLEName) {
+      impls.emplace_back(gl::ANGLEImplementation::kOpenGLES);
+    }
 #else
     impls.emplace_back(gl::ANGLEImplementation::kVulkan);
 #endif  // defined(OS_WEBOS)
