@@ -151,6 +151,8 @@
 
 #if defined(USE_NEVA_APPRUNTIME)
 #include "content/browser/renderer_host/delegated_frame_host_client_neva.h"
+#include "content/public/browser/render_process_host.h"
+#include "content/public/browser/render_widget_host_iterator.h"
 #include "third_party/blink/public/platform/web_text_input_type.h"
 #endif
 
@@ -249,6 +251,30 @@ bool ShouldInputArabicIndicDigits(const ui::KeyEvent& event) {
          event.key_code() >= ui::VKEY_0 && event.key_code() <= ui::VKEY_9;
 }
 #endif  // BUILDFLAG(IS_WIN)
+
+#if defined(USE_NEVA_APPRUNTIME)
+// Whether a page other than |view|, shown and with a live renderer, draws into
+// |compositor|. A process is marked dead before its views hear of it, so
+// another view of the same dead renderer does not count.
+bool OtherLivePageDrawsInto(const RenderWidgetHostView* view,
+                            const ui::Compositor* compositor) {
+  std::unique_ptr<RenderWidgetHostIterator> widgets(
+      RenderWidgetHost::GetRenderWidgetHosts());
+  while (RenderWidgetHost* widget = widgets->GetNextHost()) {
+    RenderWidgetHostView* other = widget->GetView();
+    if (!other || other == view || !other->IsShowing() ||
+        !widget->GetProcess()->IsInitializedAndNotDead()) {
+      continue;
+    }
+    aura::Window* window = other->GetNativeView();
+    if (window && window->GetHost() &&
+        window->GetHost()->compositor() == compositor) {
+      return true;
+    }
+  }
+  return false;
+}
+#endif  // defined(USE_NEVA_APPRUNTIME)
 
 }  // namespace
 
@@ -1125,8 +1151,17 @@ void RenderWidgetHostViewAura::SetIsLoading(bool is_loading) {
 
 void RenderWidgetHostViewAura::RenderProcessGone() {
 #if defined(USE_NEVA_APPRUNTIME)
-  if (window_ && window_->GetHost() && window_->GetHost()->compositor())
+  // Compositor::RenderProcessGone() makes the display hold back every frame
+  // until a renderer paints its first contentful frame again, so that a web
+  // app whose page crashed shows nothing half-drawn while it is relaunched.
+  // That is right only when this page was all the window showed. A window can
+  // show several pages (browser_shell: the app's own page and the PageViews of
+  // its tabs), and when one of them died the whole window froze, the live
+  // pages included, until some page was loaded again.
+  if (window_ && window_->GetHost() && window_->GetHost()->compositor() &&
+      !OtherLivePageDrawsInto(this, window_->GetHost()->compositor())) {
     window_->GetHost()->compositor()->RenderProcessGone();
+  }
 #endif
   UpdateCursorIfOverSelf();
   DestroyOrDefer();
