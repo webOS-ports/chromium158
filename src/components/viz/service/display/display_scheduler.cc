@@ -314,6 +314,20 @@ void DisplayScheduler::NotifyFirstSetVisibleActivationTimeout() {
 
 void DisplayScheduler::RenderProcessGone() {
   first_surface_activated_ = false;
+  // Only a renderer's first contentful paint lifts this (OnSurfaceActivated),
+  // and a page that is not loaded again never paints one: without a timeout
+  // the display would draw nothing more, ever. Give up after the same time as
+  // for a display made visible before its first paint (SetVisible).
+  if (use_viz_fmp_with_timeout_ &&
+      notify_first_activation_eventually_task_.IsCancelled()) {
+    notify_first_activation_eventually_task_.Reset(base::BindOnce(
+        base::IgnoreResult(
+            &DisplayScheduler::NotifyFirstSetVisibleActivationTimeout),
+        base::Unretained(this)));
+    task_runner_->PostDelayedTask(
+        FROM_HERE, notify_first_activation_eventually_task_.callback(),
+        activate_eventually_timeout_);
+  }
 }
 
 void DisplayScheduler::SetFirstActivateTimeout(base::TimeDelta timeout) {

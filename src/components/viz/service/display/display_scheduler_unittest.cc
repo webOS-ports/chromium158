@@ -14,6 +14,7 @@
 #include "base/test/null_task_runner.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/test/simple_test_tick_clock.h"
+#include "base/test/test_mock_time_task_runner.h"
 #include "base/time/time.h"
 #include "base/trace_event/trace_event.h"
 #include "cc/test/scheduler_test_common.h"
@@ -1831,5 +1832,96 @@ INSTANTIATE_TEST_SUITE_P(,
                                       ? "DisplaySchedulerAsClient_Enabled"
                                       : "DisplaySchedulerAsClient_Disabled";
                          });
+#if defined(USE_NEVA_APPRUNTIME)
+// With use_viz_fmp_with_timeout, which neva's app_runtime always sets, the
+// display draws nothing until a renderer's first contentful paint, and
+// RenderProcessGone() puts it back into that state.
+class NevaFmpDisplayScheduler : public DisplayScheduler {
+ public:
+  NevaFmpDisplayScheduler(DisplayDamageTracker* damage_tracker,
+                          BeginFrameSource* begin_frame_source,
+                          base::SingleThreadTaskRunner* task_runner)
+      : DisplayScheduler(begin_frame_source,
+                         task_runner,
+                         PendingSwapParams(kMaxPendingSwaps),
+                         /*hint_session_factory=*/nullptr,
+                         /*use_viz_fmp_with_timeout=*/true,
+                         /*viz_fmp_timeout=*/0,
+                         /*wait_for_all_surfaces_before_draw=*/false) {
+    SetDamageTracker(damage_tracker);
+  }
+
+  bool drawing_allowed() const { return first_surface_activated_; }
+};
+
+class NevaFmpDisplaySchedulerTest : public DisplaySchedulerTest {
+ public:
+  void SetUp() override {
+    DisplaySchedulerTest::SetUp();
+    // The fixture's scheduler runs on a task runner that drops every task;
+    // these tests are about delayed tasks.
+    scheduler_.reset();
+    neva_scheduler_ = std::make_unique<NevaFmpDisplayScheduler>(
+        damage_tracker_.get(), &fake_begin_frame_source_,
+        mock_task_runner_.get());
+    neva_scheduler_->SetClient(&client_);
+    // A page that has painted: drawing allowed.
+    neva_scheduler_->SetVisible(true);
+    neva_scheduler_->OnSurfaceActivated(/*is_first_contentful_paint=*/true,
+                                        /*did_reset_container_state=*/false,
+                                        /*seen_first_contentful_paint=*/false);
+    mock_task_runner_->RunUntilIdle();
+    ASSERT_TRUE(neva_scheduler_->drawing_allowed());
+  }
+
+  void TearDown() override { neva_scheduler_.reset(); }
+
+ protected:
+  void RelaunchedRendererPaints() {
+    neva_scheduler_->OnSurfaceActivated(/*is_first_contentful_paint=*/true,
+                                        /*did_reset_container_state=*/false,
+                                        /*seen_first_contentful_paint=*/true);
+  }
+
+  scoped_refptr<base::TestMockTimeTaskRunner> mock_task_runner_ =
+      base::MakeRefCounted<base::TestMockTimeTaskRunner>();
+  std::unique_ptr<NevaFmpDisplayScheduler> neva_scheduler_;
+};
+
+TEST_P(NevaFmpDisplaySchedulerTest, RenderProcessGoneHoldsDrawingBack) {
+  neva_scheduler_->RenderProcessGone();
+  EXPECT_FALSE(neva_scheduler_->drawing_allowed());
+}
+
+// A page that is not loaded again never paints: the display must not wait for
+// it forever (a browser_shell window froze for good when a tab's renderer
+// died).
+TEST_P(NevaFmpDisplaySchedulerTest, RenderProcessGoneGivesUpAfterTimeout) {
+  neva_scheduler_->RenderProcessGone();
+  mock_task_runner_->FastForwardBy(base::Milliseconds(7900));
+  EXPECT_FALSE(neva_scheduler_->drawing_allowed());
+  mock_task_runner_->FastForwardBy(base::Milliseconds(200));
+  EXPECT_TRUE(neva_scheduler_->drawing_allowed());
+}
+
+// A relaunched renderer's first paint ends it at once, as before; and the
+// timeout of that death does not cut a later one short.
+TEST_P(NevaFmpDisplaySchedulerTest, RelaunchedRendererEndsRenderProcessGone) {
+  neva_scheduler_->RenderProcessGone();
+  RelaunchedRendererPaints();
+  mock_task_runner_->FastForwardBy(base::Milliseconds(100));
+  EXPECT_TRUE(neva_scheduler_->drawing_allowed());
+
+  mock_task_runner_->FastForwardBy(base::Seconds(1));
+  neva_scheduler_->RenderProcessGone();
+  mock_task_runner_->FastForwardBy(base::Milliseconds(7500));
+  EXPECT_FALSE(neva_scheduler_->drawing_allowed());
+  mock_task_runner_->FastForwardBy(base::Milliseconds(600));
+  EXPECT_TRUE(neva_scheduler_->drawing_allowed());
+}
+
+INSTANTIATE_TEST_SUITE_P(, NevaFmpDisplaySchedulerTest, testing::Bool());
+#endif  // defined(USE_NEVA_APPRUNTIME)
+
 }  // namespace
 }  // namespace viz
