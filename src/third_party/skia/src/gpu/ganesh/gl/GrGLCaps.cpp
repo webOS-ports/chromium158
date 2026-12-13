@@ -1168,12 +1168,25 @@ void GrGLCaps::initFSAASupport(const GrContextOptions& contextOptions,
 #if defined(DISABLE_MSAA)
         fMSFBOType = kNone_MSFBOType;
 #else  // defined(DISABLE_MSAA)
+        // Qualcomm's Adreno 3xx driver gives a texture a new implicit multisample buffer on every
+        // glFramebufferTexture2DMultisampleEXT and frees them only when the texture is deleted.
+        // Ganesh attaches the texture again for each render target that wraps it and on every
+        // dynamic-MSAA switch, so a texture that is drawn into again and again (a canvas's
+        // SharedImage) grows by width * height * samples * 4 bytes a frame, until the device
+        // runs out of memory. Seen on an Adreno 306, "OpenGL ES 3.0 V@145.0", with an ES3
+        // context (an ES2 one did not leak); ES3 MSAA, which resolves through a shared
+        // renderbuffer, does not leak there. An Adreno 330 with "V@127.0" does not leak, so
+        // older drivers keep the extension (the same cut as the mapped-buffer workaround below).
+        const bool msrttLeaks = ctxInfo.renderer() == GrGLRenderer::kAdreno3xx &&
+                                ctxInfo.driver() == GrGLDriver::kQualcomm &&
+                                ctxInfo.driverVersion() > GR_GL_DRIVER_VER(127, 0, 0) &&
+                                ctxInfo.version() >= GR_GL_VER(3, 0);
         // We prefer multisampled-render-to-texture extensions over ES3 MSAA because we've observed
         // ES3 driver bugs on at least one device with a tiled GPU (N10).
-        if (ctxInfo.hasExtension("GL_EXT_multisampled_render_to_texture")) {
+        if (!msrttLeaks && ctxInfo.hasExtension("GL_EXT_multisampled_render_to_texture")) {
             fMSFBOType = kES_EXT_MsToTexture_MSFBOType;
             fMSAAResolvesAutomatically = true;
-        } else if (ctxInfo.hasExtension("GL_IMG_multisampled_render_to_texture")) {
+        } else if (!msrttLeaks && ctxInfo.hasExtension("GL_IMG_multisampled_render_to_texture")) {
             fMSFBOType = kES_IMG_MsToTexture_MSFBOType;
             fMSAAResolvesAutomatically = true;
         } else if (ctxInfo.version() >= GR_GL_VER(3,0)) {
