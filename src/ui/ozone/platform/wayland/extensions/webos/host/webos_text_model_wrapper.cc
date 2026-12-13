@@ -94,7 +94,12 @@ std::uint32_t ContentHintFromTextInputTraits(InputContentType type, int flags) {
 
   // TODO(sergey.kipet@lge.com): TEXT_INPUT_FLAG_SPELLCHECK_ON remains
   // (to be also mapped as soon as LSM would support spellchecking).
-  if (flags & TEXT_INPUT_FLAG_SENSITIVE_ON)
+  // A password field whose page has revealed it ("show password") is a text
+  // field now, but what is typed in it is still the password: the keyboard
+  // must neither suggest nor learn it. text-input-v1/v3 send this flag as
+  // their password hint; the text is on screen, so here it is sensitive but
+  // not hidden.
+  if (flags & (TEXT_INPUT_FLAG_SENSITIVE_ON | TEXT_INPUT_FLAG_HAS_BEEN_PASSWORD))
     result |= ContentHint::kSensitiveData;
   if (flags & TEXT_INPUT_FLAG_AUTOCOMPLETE_ON)
     result |= ContentHint::kAutoCompletion;
