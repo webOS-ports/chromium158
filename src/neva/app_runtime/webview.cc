@@ -1478,13 +1478,29 @@ void WebView::DidFailLoad(content::RenderFrameHost* render_frame_host,
 void WebView::RenderProcessCreated(base::ProcessHandle handle) {
   TRACE_EVENT0("neva", "WebView::RenderProcessCreated");
 
+  // Once for each process: it is reported when it is launched, and when the
+  // page moves to a process that was launched before.
+  if (handle == base::kNullProcessHandle || handle == reported_render_process_)
+    return;
+  reported_render_process_ = handle;
+
   if (webview_delegate_)
     webview_delegate_->RenderProcessCreated(handle);
+}
+
+void WebView::RenderFrameHostChanged(content::RenderFrameHost* old_host,
+                                     content::RenderFrameHost* new_host) {
+  // A navigation can move the page to another process, one that was launched
+  // while it was not the page's yet and so was not reported.
+  if (new_host && new_host->IsInPrimaryMainFrame())
+    RenderProcessCreated(new_host->GetProcess()->GetProcess().Handle());
 }
 
 void WebView::PrimaryMainFrameRenderProcessGone(
     base::TerminationStatus status) {
   TRACE_EVENT0("neva", "WebView::PrimaryMainFrameRenderProcessGone");
+
+  reported_render_process_ = base::kNullProcessHandle;
 
   if (webview_delegate_)
     webview_delegate_->RenderProcessGone();

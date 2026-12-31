@@ -4527,11 +4527,12 @@ std::unique_ptr<WebContents> WebContentsImpl::Clone() {
 }
 
 #if defined(USE_NEVA_APPRUNTIME)
-void WebContentsImpl::OnRenderProcessHostCreated(
-    RenderProcessHost* process_host) {
-  OPTIONAL_TRACE_EVENT0("content",
-                        "WebContentsImpl::OnRenderProcessHostCreated");
-  if (process_host) {
+void WebContentsImpl::OnRenderProcessLaunched(RenderProcessHost* process_host) {
+  OPTIONAL_TRACE_EVENT0("content", "WebContentsImpl::OnRenderProcessLaunched");
+  // Not OnRenderProcessHostCreated(): that one comes before the process is
+  // launched, when it has no pid yet. And every WebContents is told of every
+  // renderer, so only the one of this page is passed on.
+  if (process_host && process_host == GetPrimaryMainFrame()->GetProcess()) {
     RenderProcessCreated(process_host);
   }
 }

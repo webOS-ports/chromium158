@@ -283,6 +283,8 @@ class WebView : public AppRuntimeWebContentsDelegate,
   void LoadProgressChanged(double progress) override;
 
   void RenderProcessCreated(base::ProcessHandle handle) override;
+  void RenderFrameHostChanged(content::RenderFrameHost* old_host,
+                              content::RenderFrameHost* new_host) override;
   void PrimaryMainFrameRenderProcessGone(
       base::TerminationStatus status) override;
   void DOMContentLoaded(content::RenderFrameHost* frame_host) override;
@@ -352,6 +354,8 @@ class WebView : public AppRuntimeWebContentsDelegate,
   std::set<std::string> injected_css_;
   SSLCertErrorPolicy ssl_cert_error_policy_ = SSL_CERT_ERROR_POLICY_DEFAULT;
   WebViewProfile* profile_ = nullptr;
+  // The renderer process the delegate was last told about.
+  base::ProcessHandle reported_render_process_ = base::kNullProcessHandle;
   std::map<WebView::Attribute, bool> webview_preferences_list_;
 #if defined(ENABLE_PWA_MANAGER_WEBAPI)
   WebAppInstallableManager installable_manager_;
