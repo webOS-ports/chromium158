@@ -437,7 +437,7 @@ class CONTENT_EXPORT WebContentsImpl
   void RenderProcessCreated(RenderProcessHost* render_process_host) override;
 
   // RenderProcessHostCreationObserver:
-  void OnRenderProcessHostCreated(RenderProcessHost* process_host) override;
+  void OnRenderProcessLaunched(RenderProcessHost* process_host) override;
   bool IsInspectablePage() const override;
   void SetInspectablePage(bool inspectable) override;
   void DropAllPeerConnections(
