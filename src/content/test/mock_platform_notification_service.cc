@@ -49,7 +49,8 @@ void MockPlatformNotificationService::DisplayPersistentNotification(
     const GURL& service_worker_scope,
     const GURL& origin,
     const blink::PlatformNotificationData& notification_data,
-    const blink::NotificationResources& notification_resources) {
+    const blink::NotificationResources& notification_resources,
+    const int64_t service_worker_registration_id) {
   DCHECK_CURRENTLY_ON(BrowserThread::UI);
 
   ReplaceNotificationIfNeeded(notification_id);
