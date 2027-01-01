@@ -456,10 +456,12 @@ std::unique_ptr<ColorProvider> CreateColorProviderFromRendererColorMap(
     const RendererColorMap& renderer_color_map) {
   std::unique_ptr<ColorProvider> color_provider =
       std::make_unique<ColorProvider>();
-  ui::ColorMixer& mixer = color_provider->AddMixer();
-
+  // The colors are final, so they go into the result table itself. A mixer
+  // with a recipe for each of them, three times for every page, is memory
+  // that nothing reads again once the result is cached.
   for (const auto& table : kRendererColorIdMap) {
-    mixer[table.color_id] = {renderer_color_map.at(table.renderer_color_id)};
+    color_provider->SetFinalColor(
+        table.color_id, renderer_color_map.at(table.renderer_color_id));
   }
 
   return color_provider;

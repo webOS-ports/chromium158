@@ -47,6 +47,11 @@ class COMPONENT_EXPORT(COLOR) ColorProvider {
   // |id|.
   SkColor GetColor(ColorId id) const;
 
+  // Sets the result color for `id` without a mixer. For a provider whose
+  // colors are all known, and that gets no mixer afterwards: adding one
+  // clears the results.
+  void SetFinalColor(ColorId id, SkColor color) { color_map_[id] = color; }
+
   void SetColorForTesting(ColorId id, SkColor color);
   void GenerateColorMapForTesting();
   const ColorMap& color_map_for_testing() { return color_map_; }
