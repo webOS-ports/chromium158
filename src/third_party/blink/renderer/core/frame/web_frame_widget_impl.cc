@@ -4226,7 +4226,14 @@ class VizFMPPromise : public cc::SwapPromise {
 
 void WebFrameWidgetImpl::NotifyVizFMPSwap(bool is_first_contentful_paint,
                                           bool did_reset_container_state) {
-  widget_base_->LayerTreeHost()->QueueSwapPromise(
+  // A WebView that does not composite (a plugin placeholder, a print helper
+  // frame) and a widget that is never composited have no LayerTreeHost, and
+  // submit no frame that could carry these flags to viz.
+  cc::LayerTreeHost* layer_tree_host = widget_base_->LayerTreeHost();
+  if (!layer_tree_host) {
+    return;
+  }
+  layer_tree_host->QueueSwapPromise(
       std::make_unique<VizFMPPromise>(is_first_contentful_paint,
                                       did_reset_container_state));
 }

@@ -44,10 +44,13 @@
 #include "base/test/scoped_feature_list.h"
 #include "base/time/time.h"
 #include "build/build_config.h"
+#include "cc/paint/skia_paint_canvas.h"
 #include "cc/trees/layer_tree_host.h"
+#include "components/viz/common/surfaces/frame_sink_id.h"
 #include "gin/handle.h"
 #include "gin/object_template_builder.h"
 #include "gin/wrappable.h"
+#include "mojo/public/cpp/bindings/associated_remote.h"
 #include "mojo/public/cpp/bindings/pending_associated_receiver.h"
 #include "mojo/public/cpp/bindings/pending_receiver.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
@@ -67,6 +70,7 @@
 #include "third_party/blink/public/mojom/input/focus_type.mojom-blink.h"
 #include "third_party/blink/public/mojom/input/touch_event.mojom-blink.h"
 #include "third_party/blink/public/mojom/manifest/display_mode.mojom-shared.h"
+#include "third_party/blink/public/mojom/page/widget.mojom-blink.h"
 #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
 #include "third_party/blink/public/platform/scheduler/test/renderer_scheduler_test_support.h"
 #include "third_party/blink/public/platform/web_drag_data.h"
@@ -147,6 +151,7 @@
 #include "third_party/blink/renderer/core/paint/paint_layer.h"
 #include "third_party/blink/renderer/core/paint/paint_layer_painter.h"
 #include "third_party/blink/renderer/core/paint/paint_layer_scrollable_area.h"
+#include "third_party/blink/renderer/core/paint/timing/paint_timing.h"
 #include "third_party/blink/renderer/core/scroll/scroll_types.h"
 #include "third_party/blink/renderer/core/testing/color_scheme_helper.h"
 #include "third_party/blink/renderer/core/testing/fake_web_plugin.h"
@@ -4093,6 +4098,61 @@ TEST_F(WebViewTest, ClientTapHandlingNullWebViewClient) {
                 WebCoalescedInputEvent(event, ui::LatencyInfo())));
   web_view->Close();
 }
+
+#if defined(USE_NEVA_APPRUNTIME)
+// A WebView that does not composite (a plugin placeholder, a print helper
+// frame) has no LayerTreeHost. Its first contentful paint must not queue the
+// webOS first-frame swap promise on one.
+TEST_F(WebViewTest, FirstContentfulPaintInNonCompositedWebView) {
+  WebViewImpl* web_view = web_view_helper_.CreateWebView(
+      /*web_view_client=*/nullptr, /*compositing_enabled=*/false);
+  frame_test_helpers::TestWebFrameClient web_frame_client;
+  WebLocalFrame* local_frame = WebLocalFrame::CreateMainFrame(
+      web_view, &web_frame_client, nullptr, mojo::NullRemote(),
+      LocalFrameToken(), DocumentToken(), InitiatorStateToken(), nullptr);
+  web_frame_client.Bind(local_frame);
+  // The widget is set up as WebViewPlugin does it, with no browser behind it.
+  mojo::AssociatedRemote<mojom::blink::WidgetHost> widget_host;
+  auto widget_host_receiver =
+      widget_host.BindNewEndpointAndPassDedicatedReceiver();
+  mojo::AssociatedRemote<mojom::blink::Widget> widget_remote;
+  WebNonCompositedWidgetClient widget_client;
+  WebFrameWidget* widget = local_frame->InitializeFrameWidget(
+      CrossVariantMojoAssociatedRemote<mojom::FrameWidgetHostInterfaceBase>(),
+      CrossVariantMojoAssociatedReceiver<mojom::FrameWidgetInterfaceBase>(),
+      widget_host.Unbind(),
+      widget_remote.BindNewEndpointAndPassDedicatedReceiver(),
+      viz::FrameSinkId());
+  widget->InitializeNonCompositing(&widget_client);
+  web_view->DidAttachLocalMainFrame();
+
+  // Sized before the page loads, so that the new document's view has a size
+  // at its first layout.
+  const gfx::Size size(200, 200);
+  web_view->MainFrameWidget()->Resize(size);
+  // An SVG shape is contentful whatever fonts the test machine has.
+  frame_test_helpers::LoadHTMLString(
+      local_frame,
+      "<svg width='50' height='50'><rect width='50' height='50'/></svg>",
+      url_test_helpers::ToKURL("about:blank"));
+  web_view->MainFrameWidget()->UpdateLifecycle(WebLifecycleUpdate::kAll,
+                                               DocumentUpdateReason::kTest);
+  SkBitmap bitmap;
+  bitmap.allocN32Pixels(size.width(), size.height());
+  cc::SkiaPaintCanvas canvas(bitmap);
+  web_view->PaintContent(&canvas, gfx::Rect(size));
+
+  // Without a first contentful paint this test would check nothing. It is the
+  // paint that counts here: nothing is ever presented without a compositor.
+  Document* document =
+      To<WebLocalFrameImpl>(local_frame)->GetFrame()->GetDocument();
+  EXPECT_FALSE(
+      PaintTiming::From(*document)
+          .FirstContentfulPaintRenderedButNotPresentedAsMonotonicTime()
+          .is_null());
+  web_view->Close();
+}
+#endif  // defined(USE_NEVA_APPRUNTIME)
 
 TEST_F(WebViewTest, LongPressEmptyDiv) {
   RegisterMockedHttpURLLoad("long_press_empty_div.html");
