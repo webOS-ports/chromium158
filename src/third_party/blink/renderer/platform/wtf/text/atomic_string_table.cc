@@ -43,8 +43,15 @@ constexpr auto kGoldenRatio64 = 0x9e3779b97f4a7c15ull;
 // Consider doing this from an idle task if memory becomes an issue.
 // Alternatively, use the cache only for the main thread.
 struct alignas(64) SmallStringCache {
+#if defined(OS_WEBOS)
+  // The cache size is 2^10 = 1024 entries (32 KB per thread). Every page and
+  // worker thread of every app fills one of its own; upstream's 256 KB each
+  // is too much for phones with 1-2 GB.
+  static constexpr size_t kLogSize = 10;
+#else
   // The cache size is 2^13 = 8192 entries (256 KB per thread).
   static constexpr size_t kLogSize = 13;
+#endif
   static constexpr size_t kSize = 1 << kLogSize;
   static constexpr size_t kHashShift = 64 - kLogSize;
 
