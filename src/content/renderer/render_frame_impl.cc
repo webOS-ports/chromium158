@@ -248,6 +248,7 @@
 #include "third_party/blink/public/web/web_window_features.h"
 #include "third_party/perfetto/include/perfetto/tracing/track.h"
 #include "third_party/perfetto/include/perfetto/tracing/track_event_args.h"
+#include "third_party/skia/include/core/SkGraphics.h"
 #include "ui/accessibility/ax_tree_update.h"
 #include "ui/base/window_open_disposition.h"
 #include "ui/events/base_event_utils.h"
@@ -4062,6 +4063,16 @@ void RenderFrameImpl::DidCommitNavigation(
   NavigationState* navigation_state = document_state->navigation_state();
   DCHECK(!navigation_state->WasWithinSameDocument());
 
+#if defined(OS_WEBOS)
+  // Skia's cache of drawn glyphs has a limit, but it does not count most of
+  // what it holds, and through it the web fonts of pages long gone stay in
+  // memory. Nothing of the new page is drawn yet, so this is the moment to
+  // empty it.
+  if (frame_->IsOutermostMainFrame()) {
+    SkGraphics::PurgeFontCache();
+  }
+#endif
+
   TRACE_EVENT2("navigation,benchmark,rail",
                "RenderFrameImpl::didStartProvisionalLoad", "frame_token",
                frame_token_, "url",
@@ -4588,25 +4599,42 @@ void RenderFrameImpl::AbortClientNavigationImpl(bool for_new_navigation) {
   navigation_client_impl_.reset();
 }
 
+#if defined(USE_NEVA_APPRUNTIME)
+void RenderFrameImpl::SyncScriptSelection() {
+  script_selection_sync_pending_ = false;
+  if (!frame_ || !frame_->GetInputMethodController()) {
+    return;
+  }
+  WebRange selection =
+      frame_->GetInputMethodController()->GetSelectionOffsets();
+  // A selection with text in it is reported the usual way.
+  if (selection.IsNull() || !selection.IsEmpty()) {
+    return;
+  }
+  gfx::Range range(selection.StartOffset(), selection.EndOffset());
+  std::u16string text =
+      frame_->RangeAsText(WebRange(0, kExtraCharsBeforeAndAfterSelection + 1))
+          .Utf16();
+  SetSelectedText(text, 0, range);
+}
+#endif
+
 void RenderFrameImpl::DidChangeSelection(bool is_empty_selection,
                                          blink::SyncCondition force_sync) {
 #if defined(USE_NEVA_APPRUNTIME)
-  if (is_empty_selection &&
+  // The keyboard is told the text of a focused field when a script moves the
+  // caret in it. Reading the text needs the layout of the whole page, so it
+  // is done once, in a task after the script, not for every change: a script
+  // that fills a field and changes the page around it in one go would lay the
+  // page out once per change.
+  if (is_empty_selection && !script_selection_sync_pending_ &&
       !GetLocalRootWebFrameWidget()->HandlingInputEvent() &&
       !GetLocalRootWebFrameWidget()->HasImeEventGuard()) {
-    WebRange selection =
-        frame_->GetInputMethodController()->GetSelectionOffsets();
-    if (selection.IsNull())
-      return;
-
-    gfx::Range range =
-        gfx::Range(selection.StartOffset(), selection.EndOffset());
-    std::u16string text =
-        frame_
-        ->RangeAsText(WebRange(0, kExtraCharsBeforeAndAfterSelection + 1))
-        .Utf16();
-
-    SetSelectedText(text, 0, range);
+    script_selection_sync_pending_ = true;
+    GetTaskRunner(blink::TaskType::kInternalUserInteraction)
+        ->PostTask(FROM_HERE,
+                   base::BindOnce(&RenderFrameImpl::SyncScriptSelection,
+                                  weak_factory_.GetWeakPtr()));
   }
 #endif
   if (!GetLocalRootWebFrameWidget()->HandlingInputEvent() &&

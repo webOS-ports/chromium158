@@ -582,7 +582,14 @@ bool ParkableStringManager::IsPaused() const {
   }
 
   if (!base::FeatureList::IsEnabled(features::kLessAggressiveParkableString)) {
+#if defined(OS_WEBOS)
+    // With the feature off, strings are compressed in the foreground too: on
+    // a phone the app on screen is the one with the large scripts. But not
+    // while a page is loading, when its scripts are still in use.
+    return rail_mode_ == RAILMode::kLoad;
+#else
     return false;
+#endif
   }
 
   return !(backgrounded_ && (rail_mode_ != RAILMode::kLoad));

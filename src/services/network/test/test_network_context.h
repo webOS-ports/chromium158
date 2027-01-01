@@ -408,6 +408,9 @@ class TestNetworkContext : public mojom::NetworkContext {
           preload_handle) override {}
   void HasPreloadedSharedDictionaryInfoForTesting(
       HasPreloadedSharedDictionaryInfoForTestingCallback callback) override {}
+  // NEVA: see network_context.mojom.
+  void SetOSCrypt(mojo::PendingRemote<pal::mojom::OSCrypt> os_crypt) override {
+  }
   void FlushCachedClientCertIfNeeded(
       const net::HostPortPair& host,
       const scoped_refptr<net::X509Certificate>& certificate) override {}

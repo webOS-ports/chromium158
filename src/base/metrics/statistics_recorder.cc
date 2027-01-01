@@ -4,6 +4,8 @@
 
 #include "base/metrics/statistics_recorder.h"
 
+#include <stdlib.h>
+
 #include <algorithm>
 #include <string_view>
 
@@ -527,6 +529,16 @@ void StatisticsRecorder::SetRecordChecker(
 
 // static
 bool StatisticsRecorder::ShouldRecordHistogram(uint32_t histogram_hash) {
+#if defined(OS_WEBOS)
+  // Nobody collects usage statistics from this runtime, but every process
+  // keeps them. With WEBOS_NO_HISTOGRAMS in the environment no histogram is
+  // created; callers get DummyHistogram, as they do for an expired one.
+  static const bool off = getenv("WEBOS_NO_HISTOGRAMS") != nullptr;
+  if (off) {
+    return false;
+  }
+#endif
+
   const AutoLock auto_lock(GetLock());
 
   // Manipulate |top_| through a const variable to ensure it is not mutated.

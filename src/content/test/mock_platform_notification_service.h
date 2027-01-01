@@ -63,7 +63,8 @@ class MockPlatformNotificationService : public PlatformNotificationService {
       const GURL& service_worker_scope,
       const GURL& origin,
       const blink::PlatformNotificationData& notification_data,
-      const blink::NotificationResources& notification_resources) override;
+      const blink::NotificationResources& notification_resources,
+      const int64_t service_worker_registration_id) override;
   void CloseNotification(const std::string& notification_id) override;
   void ClosePersistentNotification(const std::string& notification_id) override;
   void GetDisplayedNotifications(

@@ -81,6 +81,10 @@ WaylandEventWatcherGlib::WaylandEventWatcherGlib(wl_display* display,
 
 WaylandEventWatcherGlib::~WaylandEventWatcherGlib() {
   StopProcessingEvents();
+  // Join the watcher thread now. ~WaylandEventWatcher would do it only after
+  // wayland_poll_ is freed, and a thread still in GLib writes into that
+  // GPollFD.
+  StopThread();
 }
 
 bool WaylandEventWatcherGlib::StartWatchingFD(int fd) {

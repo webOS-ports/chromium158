@@ -13272,9 +13272,13 @@ void RenderFrameHostImpl::CommitNavigation(
   has_committed_any_navigation_ = true;
 
 #if defined(USE_NEVA_APPRUNTIME)
+  // A WebContents can commit its first navigation before it has a delegate
+  // (about:blank in a new inspector or extension view).
   WebContents* web_contents = WebContents::FromRenderFrameHost(this);
-  if (web_contents->GetDelegate()->GetAllowLocalResourceLoad())
+  if (web_contents && web_contents->GetDelegate() &&
+      web_contents->GetDelegate()->GetAllowLocalResourceLoad()) {
     commit_params->can_load_local_resources = true;
+  }
 #endif
 
   UpdatePermissionsForNavigation(navigation_request);
