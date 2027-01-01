@@ -248,6 +248,7 @@
 #include "third_party/blink/public/web/web_window_features.h"
 #include "third_party/perfetto/include/perfetto/tracing/track.h"
 #include "third_party/perfetto/include/perfetto/tracing/track_event_args.h"
+#include "third_party/skia/include/core/SkGraphics.h"
 #include "ui/accessibility/ax_tree_update.h"
 #include "ui/base/window_open_disposition.h"
 #include "ui/events/base_event_utils.h"
@@ -4061,6 +4062,16 @@ void RenderFrameImpl::DidCommitNavigation(
       DocumentState::FromDocumentLoader(document_loader);
   NavigationState* navigation_state = document_state->navigation_state();
   DCHECK(!navigation_state->WasWithinSameDocument());
+
+#if defined(OS_WEBOS)
+  // Skia's cache of drawn glyphs has a limit, but it does not count most of
+  // what it holds, and through it the web fonts of pages long gone stay in
+  // memory. Nothing of the new page is drawn yet, so this is the moment to
+  // empty it.
+  if (frame_->IsOutermostMainFrame()) {
+    SkGraphics::PurgeFontCache();
+  }
+#endif
 
   TRACE_EVENT2("navigation,benchmark,rail",
                "RenderFrameImpl::didStartProvisionalLoad", "frame_token",
