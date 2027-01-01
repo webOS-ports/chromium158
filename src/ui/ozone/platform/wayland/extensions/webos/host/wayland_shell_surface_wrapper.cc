@@ -19,6 +19,7 @@
 
 #include "base/logging.h"
 #include "base/notreached.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "ui/ozone/platform/wayland/extensions/webos/host/wayland_extensions_webos.h"
 #include "ui/ozone/platform/wayland/extensions/webos/host/wayland_window_webos.h"
@@ -88,8 +89,15 @@ void WaylandShellSurfaceWrapper::SurfaceResize(WaylandConnection* connection,
 }
 
 void WaylandShellSurfaceWrapper::SetTitle(const std::u16string& title) {
-  wl_shell_surface_set_title(shell_surface_.get(),
-                             base::UTF16ToUTF8(title).c_str());
+  // A Wayland message holds at most 4096 bytes, and libwayland ends the
+  // connection over a longer one. A page can set a longer title, and a page
+  // without a title shows its address. The same limit as XdgToplevel::SetTitle
+  // has, but cut at a character boundary. Only what goes to the compositor is
+  // cut.
+  constexpr size_t kMaxTitleBytes = 4000;
+  std::string text;
+  base::TruncateUTF8ToByteSize(base::UTF16ToUTF8(title), kMaxTitleBytes, &text);
+  wl_shell_surface_set_title(shell_surface_.get(), text.c_str());
 }
 
 void WaylandShellSurfaceWrapper::AckConfigure(uint32_t serial) {
