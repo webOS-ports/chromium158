@@ -18,6 +18,8 @@ WaylandEventWatcherFdWatch::WaylandEventWatcherFdWatch(
 
 WaylandEventWatcherFdWatch::~WaylandEventWatcherFdWatch() {
   StopProcessingEvents();
+  // Join the watcher thread before the controller it uses goes away.
+  StopThread();
 }
 
 bool WaylandEventWatcherFdWatch::StartWatchingFD(int fd) {

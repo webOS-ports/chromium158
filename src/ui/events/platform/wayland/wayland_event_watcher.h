@@ -11,6 +11,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/message_loop/message_pump_for_ui.h"
+#include "base/synchronization/waitable_event.h"
 #include "base/threading/thread_checker.h"
 
 struct wl_display;
@@ -69,6 +70,11 @@ class WaylandEventWatcher {
   void RoundTripQueue();
 
  protected:
+  // Stops and joins the watcher thread, if there is one. A subclass calls it
+  // in its destructor, before its own members go away: the thread can still
+  // be using them.
+  void StopThread();
+
   WaylandEventWatcher(wl_display* display,
                       wl_event_queue* event_queue,
                       bool use_threaded_polling);
@@ -123,6 +129,12 @@ class WaylandEventWatcher {
   // See the |use_threaded_polling_| and also the comment in the source
   // file for this header.
   std::unique_ptr<base::Thread> thread_;
+
+  // Signalled when the watcher thread is being stopped. The thread waits on
+  // it together with its dispatch on the UI thread.
+  base::WaitableEvent shutdown_event_{
+      base::WaitableEvent::ResetPolicy::MANUAL,
+      base::WaitableEvent::InitialState::NOT_SIGNALED};
 
   // The original ui task runner where |this| has been created.
   scoped_refptr<base::SingleThreadTaskRunner> ui_thread_task_runner_;

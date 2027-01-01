@@ -11,6 +11,7 @@
 #include "base/check.h"
 #include "base/environment.h"
 #include "base/logging.h"
+#include "base/memory/ref_counted.h"
 #include "base/nix/xdg_util.h"
 #include "base/strings/string_util.h"
 #include "base/strings/stringprintf.h"
@@ -116,6 +117,13 @@ WaylandEventWatcher::WaylandEventWatcher(wl_display* display,
 
 WaylandEventWatcher::~WaylandEventWatcher() {
   DCHECK(!watching_);
+}
+
+void WaylandEventWatcher::StopThread() {
+  // Lets the watcher thread leave its wait for the UI thread (see
+  // WlDisplayDispatchPendingQueue()), then joins it.
+  shutdown_event_.Signal();
+  thread_.reset();
 }
 
 void WaylandEventWatcher::SetShutdownCb(
@@ -276,12 +284,27 @@ void WaylandEventWatcher::WlDisplayCancelRead() {
 void WaylandEventWatcher::WlDisplayDispatchPendingQueue() {
   if (use_threaded_polling_ &&
       watching_thread_task_runner_->BelongsToCurrentThread()) {
-    base::WaitableEvent event;
+    // A UI thread that is shutting down never runs this task: it is waiting
+    // for this thread to end, in StopThread(), and the exit would hang with
+    // the window already gone. So the wait also ends when the watcher stops.
+    // The task shares `event`, because it can still run after that. It
+    // signals before it dispatches, so leaving early only means that the
+    // events are dispatched later or, at exit, not at all.
+    auto event =
+        base::MakeRefCounted<base::RefCountedData<base::WaitableEvent>>();
     auto cb = base::BindOnce(
-        &WaylandEventWatcher::WlDisplayDispatchPendingQueueInternal, weak_this_,
-        &event);
+        [](base::WeakPtr<WaylandEventWatcher> watcher,
+           scoped_refptr<base::RefCountedData<base::WaitableEvent>> event) {
+          event->data.Signal();
+          if (watcher) {
+            watcher->WlDisplayDispatchPendingQueueInternal(nullptr);
+          }
+        },
+        weak_this_, event);
     ui_thread_task_runner_->PostTask(FROM_HERE, std::move(cb));
-    event.Wait();
+    // No time limit: waking up at intervals instead would delay every frame.
+    base::WaitableEvent* events[] = {&event->data, &shutdown_event_};
+    base::WaitableEvent::WaitMany(events);
   } else {
     WlDisplayDispatchPendingQueueInternal(nullptr);
   }
