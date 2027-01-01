@@ -1307,6 +1307,13 @@ class CONTENT_EXPORT RenderFrameImpl
   DidCompleteResponseCallback did_complete_response_callback_;
   DidCancelResponseCallback did_cancel_response_callback_;
 
+#if defined(USE_NEVA_APPRUNTIME)
+  // Reports the text of a focused field whose caret a script moved, once per
+  // task. See DidChangeSelection().
+  void SyncScriptSelection();
+  bool script_selection_sync_pending_ = false;
+#endif
+
   // The text selection the last time DidChangeSelection got called. May contain
   // additional characters before and after the selected text, for IMEs. The
   // portion of this string that is the actual selected text starts at index

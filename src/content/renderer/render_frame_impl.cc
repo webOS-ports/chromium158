@@ -4588,25 +4588,42 @@ void RenderFrameImpl::AbortClientNavigationImpl(bool for_new_navigation) {
   navigation_client_impl_.reset();
 }
 
+#if defined(USE_NEVA_APPRUNTIME)
+void RenderFrameImpl::SyncScriptSelection() {
+  script_selection_sync_pending_ = false;
+  if (!frame_ || !frame_->GetInputMethodController()) {
+    return;
+  }
+  WebRange selection =
+      frame_->GetInputMethodController()->GetSelectionOffsets();
+  // A selection with text in it is reported the usual way.
+  if (selection.IsNull() || !selection.IsEmpty()) {
+    return;
+  }
+  gfx::Range range(selection.StartOffset(), selection.EndOffset());
+  std::u16string text =
+      frame_->RangeAsText(WebRange(0, kExtraCharsBeforeAndAfterSelection + 1))
+          .Utf16();
+  SetSelectedText(text, 0, range);
+}
+#endif
+
 void RenderFrameImpl::DidChangeSelection(bool is_empty_selection,
                                          blink::SyncCondition force_sync) {
 #if defined(USE_NEVA_APPRUNTIME)
-  if (is_empty_selection &&
+  // The keyboard is told the text of a focused field when a script moves the
+  // caret in it. Reading the text needs the layout of the whole page, so it
+  // is done once, in a task after the script, not for every change: a script
+  // that fills a field and changes the page around it in one go would lay the
+  // page out once per change.
+  if (is_empty_selection && !script_selection_sync_pending_ &&
       !GetLocalRootWebFrameWidget()->HandlingInputEvent() &&
       !GetLocalRootWebFrameWidget()->HasImeEventGuard()) {
-    WebRange selection =
-        frame_->GetInputMethodController()->GetSelectionOffsets();
-    if (selection.IsNull())
-      return;
-
-    gfx::Range range =
-        gfx::Range(selection.StartOffset(), selection.EndOffset());
-    std::u16string text =
-        frame_
-        ->RangeAsText(WebRange(0, kExtraCharsBeforeAndAfterSelection + 1))
-        .Utf16();
-
-    SetSelectedText(text, 0, range);
+    script_selection_sync_pending_ = true;
+    GetTaskRunner(blink::TaskType::kInternalUserInteraction)
+        ->PostTask(FROM_HERE,
+                   base::BindOnce(&RenderFrameImpl::SyncScriptSelection,
+                                  weak_factory_.GetWeakPtr()));
   }
 #endif
   if (!GetLocalRootWebFrameWidget()->HandlingInputEvent() &&
